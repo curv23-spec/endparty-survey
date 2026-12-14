@@ -47,6 +47,12 @@ function parseCar(v: unknown): Car | null {
   return { status: "drive", seats: o.seats as string };
 }
 
+/** 친해지고 싶은 사람: 명단에 있는 참석자만, 본인은 빼고, 중복 없이 남긴다. */
+function parseMeet(v: unknown, userId: string): string[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((id): id is string => typeof id === "string" && id !== userId && isMember(id)))];
+}
+
 function parseStats(v: unknown): Stats {
   const o = (v ?? {}) as Record<string, unknown>;
   const out: Stats = {};
@@ -74,6 +80,7 @@ export function parseSubmit(body: unknown, userId: string): SubmitInput {
     tmi: str(o.tmi, LIMITS.text),
     give: parseGive(o.give),
     car: parseCar(o.car),
+    meet: parseMeet(o.meet, userId),
     stats: parseStats(o.stats),
     statsAnon: o.statsAnon !== false,
     questions: clean,
@@ -105,7 +112,7 @@ export async function submitSurvey(store: SurveyStore, userId: string, input: Su
 
     const nothing =
       !input.exp.tags.length && !input.exp.text && !input.trait.tags.length && !input.trait.text && !input.tmi &&
-      !input.give && !input.car && !hasStats(input.stats) && !input.questions.length;
+      !input.give && !input.car && !input.meet.length && !hasStats(input.stats) && !input.questions.length;
     if (nothing && !prev) throw new SurveyError("하나 이상 답하거나 질문을 남겨 주세요.");
 
     const now = new Date().toISOString();
@@ -116,6 +123,7 @@ export async function submitSurvey(store: SurveyStore, userId: string, input: Su
       tmi: input.tmi,
       give: input.give,
       car: input.car,
+      meet: input.meet,
       stats,
       statsAnonSubmitted,
       questionsSent: sent + input.questions.length,
@@ -133,7 +141,9 @@ export async function submitSurvey(store: SurveyStore, userId: string, input: Su
 
 export async function getMySurvey(store: SurveyStore, userId: string): Promise<MySurvey> {
   const data = await store.read();
-  const response = data.responses.find((r) => r.userId === userId) ?? null;
+  const found = data.responses.find((r) => r.userId === userId);
+  // 이 문항이 생기기 전에 제출한 응답에는 meet가 없다
+  const response = found ? { ...found, meet: found.meet ?? [] } : null;
   return { response, questionsLeft: LIMITS.questionsPerUser - (response?.questionsSent ?? 0) };
 }
 
@@ -159,9 +169,31 @@ export async function getAdminData(store: SurveyStore) {
     .map(([to, list]) => ({ to, list: shuffle(list) }))
     .sort((a, b) => b.list.length - a.list.length || a.to.localeCompare(b.to, "ko"));
 
+  const responses = data.responses.map((r) => ({ ...r, meet: r.meet ?? [] }));
+  const picks = new Map(responses.map((r) => [r.userId, r.meet]));
+  // 받는 사람별로 누가 골랐는지
+  const wantedBy = new Map<string, string[]>();
+  for (const r of responses) {
+    for (const t of r.meet) {
+      if (!wantedBy.has(t)) wantedBy.set(t, []);
+      wantedBy.get(t)!.push(r.userId);
+    }
+  }
+  const ko = (a: string, b: string) => a.localeCompare(b, "ko");
+  const meet = {
+    wanted: [...wantedBy.entries()]
+      .map(([to, from]) => ({ to, from: from.sort(ko) }))
+      .sort((a, b) => b.from.length - a.from.length || ko(a.to, b.to)),
+    // 서로를 고른 두 사람 (한 쌍은 한 번만)
+    mutual: responses
+      .flatMap((r) => r.meet.filter((t) => ko(r.userId, t) < 0 && picks.get(t)?.includes(r.userId)).map((t) => [r.userId, t] as [string, string]))
+      .sort((a, b) => ko(a[0], b[0]) || ko(a[1], b[1])),
+  };
+
   return {
     memberCount: MEMBERS.length,
-    responses: [...data.responses].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    responses: responses.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    meet,
     statCounts,
     questions,
     questionCount: data.questions.length,

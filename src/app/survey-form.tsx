@@ -31,6 +31,28 @@ function Choice({ name, options, value, onChange, labels }: {
   );
 }
 
+/** 참석자를 여러 명 고르는 칩 목록. 이름으로 걸러 볼 수 있다. */
+function MemberPicker({ members, value, onChange }: { members: Member[]; value: string[]; onChange: (v: string[]) => void }) {
+  const [find, setFind] = useState("");
+  const shown = members.filter((m) => m.name.includes(find.trim()));
+  const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? id;
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <>
+      <input type="text" className="find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="이름으로 찾기" aria-label="참석자 이름으로 찾기" />
+      <div className="tags" role="group" aria-label="참석자 목록">
+        {shown.map((m) => (
+          <button key={m.id} type="button" className="tg" aria-pressed={value.includes(m.id)} onClick={() => toggle(m.id)}>{m.name}</button>
+        ))}
+        {!shown.length && <span className="q-s">찾는 이름이 없어요.</span>}
+      </div>
+      <p className="picked" aria-live="polite">
+        {value.length ? <>고른 사람 <b>{value.length}명</b> · {value.map(nameOf).join(", ")}</> : "아직 고른 사람이 없어요."}
+      </p>
+    </>
+  );
+}
+
 type Ask = { to: string; q: string };
 const emptyAsk = (): Ask => ({ to: "", q: "" });
 
@@ -47,6 +69,7 @@ export function SurveyForm({ members, initial }: Props) {
   const [tmi, setTmi] = useState(r?.tmi ?? "");
   const [give, setGive] = useState<Give>(r?.give ?? { status: "" as Give["status"], tags: [], text: "", how: "" });
   const [car, setCar] = useState<Car>(r?.car ?? { status: "" as Car["status"], seats: "" });
+  const [meet, setMeet] = useState<string[]>(r?.meet ?? []);
   const [stats, setStats] = useState<Stats>(r?.stats ?? {});
   const [anon, setAnon] = useState(r ? r.stats === null : true);
   const [anonDone, setAnonDone] = useState(r?.statsAnonSubmitted ?? false);
@@ -70,6 +93,7 @@ export function SurveyForm({ members, initial }: Props) {
           exp, trait, tmi,
           give: give.status ? give : null,
           car: car.status ? car : null,
+          meet,
           stats: anonDone ? {} : stats,
           statsAnon: anon,
           questions: asks.filter((a) => a.to || a.q.trim()),
@@ -165,13 +189,23 @@ export function SurveyForm({ members, initial }: Props) {
         )}
       </section>
 
+      <section className="sec">
+        <div className="sec-h"><span className="num">4</span><h2>더 친해지고 싶은 사람</h2></div>
+        <p className="hint">이번 학기에 이야기 나눌 기회가 많지 않았던 분이 있다면 알려 주세요. 없으면 넘어가도 돼요.</p>
+        <div className="q">
+          <span className="q-t">종강 전에 이야기를 더 나눠 보거나 친해지고 싶은 사람은 누구인가요?</span>
+          <span className="q-s">이름을 눌러 골라 주세요. 여러 명 골라도 돼요. 고른 사람에게 알림이 가지는 않아요.</span>
+          <MemberPicker members={members} value={meet} onChange={setMeet} />
+        </div>
+      </section>
+
       <div className="part anon">
         <div className="part-h"><h2>익명·무기명 질문</h2><span className="badge anon">이름 없이 집계·전달</span></div>
         <p className="part-p">누가 답했는지, 누가 물어봤는지 관리자도 볼 수 없어요.</p>
       </div>
 
       <section className="sec">
-        <div className="sec-h"><span className="num anon">4</span><h2>재미로 보는 우리 기수 통계</h2></div>
+        <div className="sec-h"><span className="num anon">5</span><h2>재미로 보는 우리 기수 통계</h2></div>
         {anonDone ? (
           <div className="done">통계 항목은 익명으로 제출했어요. 익명 응답은 누가 냈는지 알 수 없어서 수정할 수 없어요.</div>
         ) : (
@@ -200,7 +234,7 @@ export function SurveyForm({ members, initial }: Props) {
       </section>
 
       <section className="sec">
-        <div className="sec-h"><span className="num anon">5</span><h2>무엇이든 물어보세요!</h2></div>
+        <div className="sec-h"><span className="num anon">6</span><h2>무엇이든 물어보세요!</h2></div>
         <div className="secret">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
           <p><b>무기명 질문이에요.</b> 질문한 사람의 이름은 받는 사람에게도, 관리자에게도 보이지 않아요.</p>

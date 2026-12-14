@@ -5,8 +5,10 @@ import { STAT_QUESTIONS } from "@/data/questions";
 import type { AdminData } from "@/lib/survey";
 import type { NamedResponse, TaggedAnswer } from "@/lib/types";
 
-type View = "by-user" | "stats" | "questions" | "give" | "car";
-const VIEWS: [View, string][] = [["by-user", "응답자별"], ["stats", "통계"], ["questions", "받은 질문"], ["give", "경품 기증"], ["car", "카풀"]];
+type View = "by-user" | "stats" | "questions" | "give" | "car" | "meet";
+const VIEWS: [View, string][] = [
+  ["by-user", "응답자별"], ["stats", "통계"], ["questions", "받은 질문"], ["give", "경품 기증"], ["car", "카풀"], ["meet", "친해지고 싶은 사람"],
+];
 
 const fmt = (iso: string) => {
   const d = new Date(iso);
@@ -43,12 +45,12 @@ export function AdminView({ data }: { data: AdminData }) {
   async function copyCsv() {
     const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const row = (cells: unknown[]) => cells.map(q).join(",");
-    const out = [row(["응답자", "제출시각", "특별한 경험·능력", "특별한 점·가족", "TMI", "경품 기증", "경품 종류", "경품 설명", "전달 방법", "카풀", "태울 수 있는 인원", ...STAT_QUESTIONS.map((s) => s.title)])];
+    const out = [row(["응답자", "제출시각", "특별한 경험·능력", "특별한 점·가족", "TMI", "경품 기증", "경품 종류", "경품 설명", "전달 방법", "카풀", "태울 수 있는 인원", "친해지고 싶은 사람", ...STAT_QUESTIONS.map((s) => s.title)])];
     for (const r of [...responses].sort(byName)) {
       out.push(row([
         r.userId, fmt(r.updatedAt), answer(r.exp), answer(r.trait), r.tmi,
         r.give ? (r.give.status === "yes" ? "있어요" : "어려움") : "", r.give?.tags.join(", "), r.give?.text, r.give?.how,
-        r.car ? (r.car.status === "drive" ? "운전 가능" : "어려움") : "", r.car?.seats ? `${r.car.seats}명` : "",
+        r.car ? (r.car.status === "drive" ? "운전 가능" : "어려움") : "", r.car?.seats ? `${r.car.seats}명` : "", r.meet.join(", "),
         ...STAT_QUESTIONS.map((s) => (r.statsAnonSubmitted ? "익명" : r.stats?.[s.key] ?? "")),
       ]));
     }
@@ -75,6 +77,7 @@ export function AdminView({ data }: { data: AdminData }) {
           ["특별한 경험·능력", answer(r.exp)],
           ["특별한 점·가족", answer(r.trait)],
           ["TMI", r.tmi],
+          ["친해지고 싶은 사람", r.meet.join(", ")],
           ["통계 항목", r.statsAnonSubmitted ? "익명으로 제출" : STAT_QUESTIONS.map((s) => r.stats?.[s.key]).filter(Boolean).join(" · ")],
         ]} />
       </article>
@@ -111,6 +114,30 @@ export function AdminView({ data }: { data: AdminData }) {
         ))}
       </>
     ) : empty("아직 기증 의사를 남긴 사람이 없어요.");
+  } else if (view === "meet") {
+    const pickers = responses.filter((r) => r.meet.length).sort(byName);
+    body = pickers.length ? (
+      <>
+        <article className="card">
+          <h3>서로 고른 사이 <span className="when">· {data.meet.mutual.length}쌍</span></h3>
+          {data.meet.mutual.length ? (
+            <ul className="qs">{data.meet.mutual.map(([a, b]) => <li key={`${a}-${b}`}><b>{a}</b> ↔ <b>{b}</b></li>)}</ul>
+          ) : <div className="when">아직 서로 고른 사람이 없어요.</div>}
+        </article>
+        <article className="card">
+          <h3>많이 고른 사람 순 <span className="when">· {data.meet.wanted.length}명</span></h3>
+          <ul className="qs">{data.meet.wanted.map((w) => (
+            <li key={w.to}><b>{w.to}</b> <span className="tag">{w.from.length}명</span>{w.from.join(", ")}</li>
+          ))}</ul>
+        </article>
+        <article className="card">
+          <h3>응답자별 <span className="when">· {pickers.length}명 응답</span></h3>
+          <ul className="qs">{pickers.map((r) => (
+            <li key={r.userId}><b>{r.userId}</b> <span className="tag">{r.meet.length}명</span>{r.meet.join(", ")}</li>
+          ))}</ul>
+        </article>
+      </>
+    ) : empty("아직 친해지고 싶은 사람을 고른 응답이 없어요.");
   } else {
     const drivers = responses.filter((r) => r.car?.status === "drive").sort(byName);
     const seats = drivers.reduce((n, r) => n + Number(r.car!.seats || 0), 0);
