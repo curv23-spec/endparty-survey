@@ -28,6 +28,8 @@ export interface NamedResponse {
   tmi: string;
   give: Give | null;
   car: Car | null;
+  /** 종강 전에 더 이야기 나눠 보거나 친해지고 싶은 참석자 ID (여러 명 가능) */
+  meet: string[];
   /** 통계를 기명으로 낸 경우에만 값이 있다 */
   stats: Stats | null;
   /** 통계를 익명으로 냈는지 (익명 통계는 다시 낼 수 없다) */
@@ -65,6 +67,7 @@ export interface SubmitInput {
   tmi: string;
   give: Give | null;
   car: Car | null;
+  meet: string[];
   stats: Stats;
   statsAnon: boolean;
   questions: { to: string; q: string }[];

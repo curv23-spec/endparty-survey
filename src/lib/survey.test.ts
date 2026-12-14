@@ -4,7 +4,7 @@ import { MemoryStore } from "./store";
 import { SurveyError, getAdminData, getMySurvey, parseSubmit, submitSurvey } from "./survey";
 
 const base = (o: Record<string, unknown> = {}) => ({
-  exp: { tags: [], text: "" }, trait: { tags: [], text: "" }, tmi: "", give: null, car: null,
+  exp: { tags: [], text: "" }, trait: { tags: [], text: "" }, tmi: "", give: null, car: null, meet: [],
   stats: {}, statsAnon: true, questions: [], ...o,
 });
 
@@ -27,6 +27,10 @@ async function rejects(p: Promise<unknown> | (() => unknown), msg: RegExp) {
   assert.deepEqual(cleaned.exp.tags, ["모델 활동"]);
   assert.equal(cleaned.exp.text.length, 300);
   assert.equal(cleaned.questions[0].q.length, 80);
+  // 친해지고 싶은 사람: 명단 밖·본인·중복·문자열 아닌 값은 버린다
+  const meetOnly = parseSubmit(base({ meet: ["박세영", "김주석", "없는사람", "박세영", 3, "이승우"] }), "김주석");
+  assert.deepEqual(meetOnly.meet, ["박세영", "이승우"]);
+  assert.deepEqual(parseSubmit(base({ meet: "박세영" }), "김주석").meet, []);
 
   // 김주석: 기명 + 익명 통계 + 무기명 질문 2개
   await submitSurvey(store, "김주석", parseSubmit(base({
@@ -63,6 +67,15 @@ async function rejects(p: Promise<unknown> | (() => unknown), msg: RegExp) {
   assert.equal(raw.responses.find((r) => r.userId === "이승우")!.stats, null);
   assert.equal(raw.anonStats.length, 2);
 
+  // 친해지고 싶은 사람만 골라도 제출되고, 다시 내면 덮어쓴다
+  await submitSurvey(store, "박세영", parseSubmit(base({ meet: ["김주석", "이승우"] }), "박세영"));
+  await submitSurvey(store, "김주석", parseSubmit(base({ tmi: "수정된 TMI", meet: ["박세영"] }), "김주석"));
+  await submitSurvey(store, "박세영", parseSubmit(base({ meet: ["김주석", "이승우", "김재형"] }), "박세영"));
+  assert.deepEqual((await getMySurvey(store, "박세영")).response!.meet, ["김주석", "이승우", "김재형"]);
+  // 이 문항이 생기기 전에 제출된 응답(meet 없음)도 빈 목록으로 읽힌다
+  await store.update((d) => { delete (d.responses.find((r) => r.userId === "이승우") as { meet?: string[] }).meet; });
+  assert.deepEqual((await getMySurvey(store, "이승우")).response!.meet, []);
+
   // 관리자 집계
   const admin = await getAdminData(store);
   const blood = admin.statCounts.find((s) => s.key === "blood")!;
@@ -71,6 +84,10 @@ async function rejects(p: Promise<unknown> | (() => unknown), msg: RegExp) {
   assert.equal(admin.questions.find((g) => g.to === "박세영")!.list.length, 4);
   assert.equal(admin.questionCount, 5);
   assert.equal(admin.memberCount, 57);
+  assert.deepEqual(admin.meet.mutual, [["김주석", "박세영"]], "서로 고른 사이는 한 쌍만");
+  assert.deepEqual(admin.meet.wanted.find((w) => w.to === "김주석"), { to: "김주석", from: ["박세영"] });
+  assert.equal(admin.meet.wanted.find((w) => w.to === "이승우")!.from.length, 1);
+  assert.ok(admin.responses.every((r) => Array.isArray(r.meet)));
 
   console.log("✓ 모든 테스트 통과");
 })().catch((e) => {
